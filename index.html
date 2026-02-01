@@ -1,0 +1,234 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+    <meta charset="UTF-8">
+    <title>Mini CS2 Web</title>
+    <style>
+        body { margin: 0; overflow: hidden; background-color: #87CEEB; font-family: Arial, sans-serif; }
+        #crosshair {
+            position: absolute; top: 50%; left: 50%; width: 20px; height: 20px;
+            background: transparent; border: 2px solid #0f0; border-radius: 50%;
+            transform: translate(-50%, -50%); pointer-events: none;
+        }
+        #ui {
+            position: absolute; top: 10px; left: 10px; color: white; font-weight: bold;
+            text-shadow: 2px 2px 0 #000; font-size: 20px; pointer-events: none;
+        }
+        #instructions {
+            position: absolute; top: 50%; left: 50%; transform: translate(-50%, -50%);
+            color: white; background: rgba(0,0,0,0.7); padding: 20px; text-align: center;
+            border-radius: 10px; cursor: pointer;
+        }
+    </style>
+</head>
+<body>
+    <div id="crosshair"></div>
+    <div id="ui">SKOR: 0 | TERÖRİST: 5 | CAN: 100</div>
+    <div id="instructions">
+        <h1>MINI CS2 WEB</h1>
+        <p>Başlamak için TIKLA</p>
+        <p>Hareket: W, A, S, D</p>
+        <p>Ateş: Sol Tık</p>
+        <p>Mouse Kilidi: ESC ile çık</p>
+    </div>
+
+    <script type="importmap">
+        {
+            "imports": {
+                "three": "https://unpkg.com/three@0.150.1/build/three.module.js",
+                "three/addons/": "https://unpkg.com/three@0.150.1/examples/jsm/"
+            }
+        }
+    </script>
+
+    <script type="module">
+        import * as THREE from 'three';
+        import { PointerLockControls } from 'three/addons/controls/PointerLockControls.js';
+
+        // --- DEĞİŞKENLER ---
+        let camera, scene, renderer, controls;
+        let moveForward = false, moveBackward = false, moveLeft = false, moveRight = false;
+        let velocity = new THREE.Vector3();
+        let direction = new THREE.Vector3();
+        let enemies = [];
+        let score = 0;
+        let enemyCount = 5;
+        let bullets = [];
+
+        init();
+        animate();
+
+        function init() {
+            // SAHNE
+            scene = new THREE.Scene();
+            scene.background = new THREE.Color(0x87CEEB); // Gökyüzü mavisi
+            scene.fog = new THREE.Fog(0x87CEEB, 0, 750);
+
+            // KAMERA
+            camera = new THREE.PerspectiveCamera(75, window.innerWidth / window.innerHeight, 1, 1000);
+            camera.position.y = 10;
+
+            // IŞIK
+            const light = new THREE.HemisphereLight(0xeeeeff, 0x777788, 0.75);
+            light.position.set(0.5, 1, 0.75);
+            scene.add(light);
+
+            // KONTROLLER
+            controls = new PointerLockControls(camera, document.body);
+            const instructions = document.getElementById('instructions');
+
+            instructions.addEventListener('click', function () {
+                controls.lock();
+            });
+
+            controls.addEventListener('lock', function () {
+                instructions.style.display = 'none';
+            });
+
+            controls.addEventListener('unlock', function () {
+                instructions.style.display = 'block';
+            });
+
+            scene.add(controls.getObject());
+
+            // KLAVYE DİNLEME
+            const onKeyDown = function (event) {
+                switch (event.code) {
+                    case 'KeyW': moveForward = true; break;
+                    case 'KeyA': moveLeft = true; break;
+                    case 'KeyS': moveBackward = true; break;
+                    case 'KeyD': moveRight = true; break;
+                }
+            };
+
+            const onKeyUp = function (event) {
+                switch (event.code) {
+                    case 'KeyW': moveForward = false; break;
+                    case 'KeyA': moveLeft = false; break;
+                    case 'KeyS': moveBackward = false; break;
+                    case 'KeyD': moveRight = false; break;
+                }
+            };
+
+            document.addEventListener('keydown', onKeyDown);
+            document.addEventListener('keyup', onKeyUp);
+            document.addEventListener('mousedown', shoot);
+
+            // ZEMİN (DUST 2 RENGİ)
+            const floorGeometry = new THREE.PlaneGeometry(2000, 2000, 100, 100);
+            const floorMaterial = new THREE.MeshBasicMaterial({ color: 0xD2B48C }); // Kum rengi
+            const floor = new THREE.Mesh(floorGeometry, floorMaterial);
+            floor.rotation.x = -Math.PI / 2;
+            scene.add(floor);
+
+            // KUTULAR VE DUVARLAR
+            createMap();
+
+            // DÜŞMANLAR
+            for(let i=0; i<enemyCount; i++) spawnEnemy();
+
+            // RENDERER
+            renderer = new THREE.WebGLRenderer({ antialias: true });
+            renderer.setPixelRatio(window.devicePixelRatio);
+            renderer.setSize(window.innerWidth, window.innerHeight);
+            document.body.appendChild(renderer.domElement);
+
+            window.addEventListener('resize', onWindowResize);
+        }
+
+        function createMap() {
+            const boxGeo = new THREE.BoxGeometry(20, 20, 20);
+            const boxMat = new THREE.MeshLambertMaterial({ color: 0x8B4513 }); // Kahverengi kutular
+
+            for (let i = 0; i < 50; i++) {
+                const box = new THREE.Mesh(boxGeo, boxMat);
+                box.position.x = Math.floor(Math.random() * 20 - 10) * 20;
+                box.position.y = 10;
+                box.position.z = Math.floor(Math.random() * 20 - 10) * 20;
+                if(Math.abs(box.position.x) < 30 && Math.abs(box.position.z) < 30) continue; // Başlangıç noktası boş kalsın
+                scene.add(box);
+            }
+        }
+
+        function spawnEnemy() {
+            const geometry = new THREE.CapsuleGeometry(5, 15, 4, 8);
+            const material = new THREE.MeshBasicMaterial( {color: 0xff0000} ); // Kırmızı Terörist
+            const enemy = new THREE.Mesh( geometry, material );
+            
+            enemy.position.x = (Math.random() - 0.5) * 400;
+            enemy.position.z = (Math.random() - 0.5) * 400;
+            enemy.position.y = 10;
+            
+            scene.add( enemy );
+            enemies.push(enemy);
+            updateUI();
+        }
+
+        function shoot() {
+            if(!controls.isLocked) return;
+            
+            // Raycaster (Nişan alma)
+            const raycaster = new THREE.Raycaster();
+            raycaster.setFromCamera( new THREE.Vector2(0,0), camera );
+
+            const intersects = raycaster.intersectObjects( scene.children );
+
+            for ( let i = 0; i < intersects.length; i ++ ) {
+                const obj = intersects[i].object;
+                // Eğer vurulan kırmızı renkli bir düşmansa
+                if(enemies.includes(obj)) {
+                    scene.remove(obj);
+                    enemies = enemies.filter(e => e !== obj);
+                    score += 100;
+                    spawnEnemy(); // Yenisi gelsin
+                    
+                    // Basit bir flash efekti
+                    document.body.style.backgroundColor = "white";
+                    setTimeout(() => document.body.style.backgroundColor = "#87CEEB", 50);
+                    
+                    updateUI();
+                    break;
+                }
+            }
+        }
+
+        function updateUI() {
+            document.getElementById('ui').innerText = `SKOR: ${score} | DÜŞMANLAR: ${enemies.length} | CAN: 100`;
+        }
+
+        function onWindowResize() {
+            camera.aspect = window.innerWidth / window.innerHeight;
+            camera.updateProjectionMatrix();
+            renderer.setSize(window.innerWidth, window.innerHeight);
+        }
+
+        function animate() {
+            requestAnimationFrame(animate);
+
+            if (controls.isLocked === true) {
+                const delta = 0.015; // Hız faktörü
+
+                velocity.x -= velocity.x * 10.0 * delta;
+                velocity.z -= velocity.z * 10.0 * delta;
+
+                direction.z = Number(moveForward) - Number(moveBackward);
+                direction.x = Number(moveRight) - Number(moveLeft);
+                direction.normalize();
+
+                if (moveForward || moveBackward) velocity.z -= direction.z * 400.0 * delta;
+                if (moveLeft || moveRight) velocity.x -= direction.x * 400.0 * delta;
+
+                controls.moveRight(-velocity.x * delta);
+                controls.moveForward(-velocity.z * delta);
+                
+                // Düşmanları hafif hareket ettir (Yapay Zeka)
+                enemies.forEach(enemy => {
+                    enemy.rotation.y += 0.02;
+                });
+            }
+
+            renderer.render(scene, camera);
+        }
+    </script>
+</body>
+</html>
